@@ -120,3 +120,45 @@ This table is separate from the Kafka `outbox` on purpose: it holds secrets and 
 - Verification OTPs are stored as a keyed hash (`code_hash`), so they cannot be looked up; `get_otp.py` was removed.
 - **Upgrading an existing database:** run `python init_db.py` once. It creates `email_outbox` and renames
   `email_verifications.verification_code` to `code_hash` (invalidating any outstanding plaintext OTPs).
+
+## Staff roles
+
+`users.role` is `user` (default), `support`, `billing_admin` or `admin`. The access token carries `roles`, a list:
+`user` -> `[]`, `support` -> `["support"]`, `billing_admin` -> `["billing_admin"]`, `admin` -> `["admin","billing_admin","support"]`.
+The api-gateway reads it for `/billing/admin/*`. Refresh re-reads the role from the database, so a revoked role is gone
+at the next refresh (within one access-token lifetime). Roles are granted only from the command line, never over HTTP:
+
+```
+uv run python -m app.cli grant-role <email> <support|billing_admin|admin>
+uv run python -m app.cli revoke-role <email>
+```
+
+Each change writes an `audit_logs` row (`ROLE_GRANTED` / `ROLE_REVOKED`, metadata `{"actor":"cli","old":..,"new":..}`).
+An existing database is upgraded by re-running `make init-db` (idempotent `ALTER`s for `users.role`, its CHECK constraint,
+`DELETED` in `userstatus_enum`, `users.deleted_at`, `users.deleted_email_hash`, `outbox.topic`, `outbox.key`).
+`GET /auth/me` also returns `role`.
+
+## Account deletion
+
+`DELETE /auth/me` with `{"password": "..."}` (wrong password: 401; 5 attempts per minute per user, then 429). One
+transaction: status `DELETED`, `deleted_at`, email replaced by `deleted+<user_id>@deleted.invalid`, name and avatar
+cleared, `deleted_email_hash` = SHA-256 of the lowercased original email (abuse checks only), every session and refresh
+token removed, pending emails to the old address deleted and outstanding codes/reset links marked used, one
+`user.deleted` outbox row, one audit row. Answer 204. The original email can register again as a new user id. For a
+deleted account login, refresh, verify-email, resend-verification, forgot-password and reset-password behave exactly as
+for an account that never existed.
+
+Access tokens already issued stay valid until they expire (up to `ACCESS_TOKEN_EXPIRE_MINUTES`, 15 by default); only the
+token used for the deletion is blacklisted. **Every service must treat `user.deleted` as final** and not rely on the token.
+
+### `user.deleted` contract
+
+Kafka topic `user.deleted`, message key = `user_id`, value (exactly these fields):
+
+```json
+{"event_type":"user.deleted","schema_version":"1.0","event_id":"<uuid>","occurred_at":"2026-11-09T11:21:31Z","user_id":"<uuid>"}
+```
+
+Delivery is at-least-once (the outbox worker commits each message in its own transaction, so a restart never replays
+finished ones, but a crash between send and commit can repeat one): consumers dedupe on `event_id`. No PII in the event.
+Outbox rows with a `topic` are published as-is to that topic; older rows still go wrapped to `user-events`.
