@@ -64,6 +64,11 @@ class RefreshTokenRepository:
         await db.flush()
 
     @staticmethod
+    async def delete_all_for_user(db: AsyncSession, user_id: uuid.UUID) -> None:
+        await db.execute(delete(RefreshToken).where(RefreshToken.user_id == user_id))
+        await db.flush()
+
+    @staticmethod
     async def revoke_all_for_user(db: AsyncSession, user_id: uuid.UUID) -> None:
         await db.execute(
             update(RefreshToken)

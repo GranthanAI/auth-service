@@ -45,7 +45,7 @@ class VerificationService:
         Verify the OTP code, mark it as used, and set the user account to ACTIVE status.
         """
         user = await UserRepository.get_by_email(db, email)
-        if not user:
+        if not user or user.status == UserStatus.DELETED:
             raise UserNotFoundException(email)
 
         if user.status == UserStatus.ACTIVE:
@@ -83,7 +83,7 @@ class VerificationService:
         endpoint cannot be used to discover which addresses have accounts.
         """
         user = await UserRepository.get_by_email(db, email)
-        if not user or user.status == UserStatus.ACTIVE:
+        if not user or user.status in (UserStatus.ACTIVE, UserStatus.DELETED):
             return None
 
         # Invalidate latest active code if exists

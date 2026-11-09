@@ -62,6 +62,9 @@ class User(Base):
         DateTime(timezone=True),
         nullable=True
     )
+    # Account deletion (P4b): PII is erased in place; the hash is for abuse checks only.
+    deleted_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    deleted_email_hash: Mapped[str | None] = mapped_column(Text, nullable=True)
     # Staff role (granted only with `python -m app.cli grant-role`); drives the JWT "roles" claim.
     role: Mapped[str] = mapped_column(
         Text,

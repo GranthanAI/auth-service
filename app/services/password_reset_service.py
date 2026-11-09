@@ -34,7 +34,7 @@ class PasswordResetService:
         never returned, logged or printed.
         """
         user = await UserRepository.get_by_email(db, email)
-        if not user:
+        if not user or user.status == UserStatus.DELETED:
             return None
 
         raw_token = secrets.token_urlsafe(32)
@@ -60,6 +60,8 @@ class PasswordResetService:
         user = await UserRepository.get_by_id(db, active_reset.user_id)
         if not user:
             raise UserNotFoundException(str(active_reset.user_id))
+        if user.status == UserStatus.DELETED:
+            raise AuthServiceException("Invalid or expired password reset token.")
 
         # Validate complexity constraints
         validate_password_strength(new_password)

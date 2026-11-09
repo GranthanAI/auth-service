@@ -97,12 +97,37 @@ async def migrate_roles(engine=None):
         await engine.dispose()
 
 
+# P4b: DELETED status (native enum), deletion columns, outbox routing columns. ALTER TYPE ... ADD VALUE must not run
+# inside a transaction block on older PostgreSQL, so it runs on an AUTOCOMMIT connection.
+DELETION_ENUM_MIGRATION = "ALTER TYPE userstatus_enum ADD VALUE IF NOT EXISTS 'DELETED'"
+DELETION_MIGRATION = [
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_at timestamptz",
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_email_hash text",
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS topic varchar(100)",
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS key varchar(100)",
+]
+
+
+async def migrate_deletion(engine=None):
+    own = engine is None
+    engine = engine or create_async_engine(settings.DATABASE_URL)
+    async with engine.connect() as conn:
+        auto = await conn.execution_options(isolation_level="AUTOCOMMIT")
+        await auto.execute(text(DELETION_ENUM_MIGRATION))
+    async with engine.begin() as conn:
+        for stmt in DELETION_MIGRATION:
+            await conn.execute(text(stmt))
+    if own:
+        await engine.dispose()
+
+
 async def main():
     try:
         await create_database_if_not_exists()
         await create_tables()
         await migrate_hash_otp()
         await migrate_roles()
+        await migrate_deletion()
         print("Database initialization completed successfully.")
     except Exception as e:
         print(f"Error during database initialization: {e}")

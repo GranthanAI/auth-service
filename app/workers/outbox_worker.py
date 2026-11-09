@@ -49,26 +49,33 @@ class OutboxWorker:
 
     @classmethod
     async def _process_outbox(cls) -> None:
+        """Publish up to OUTBOX_BATCH_SIZE unprocessed events. Each event is claimed, published and marked processed
+        in its own transaction, so a restart in the middle of a batch never re-sends the events already done (only
+        an event whose send succeeded but whose commit did not can repeat: delivery is at-least-once, and consumers
+        dedupe on event_id)."""
+        failed: list = []
+        for _ in range(settings.OUTBOX_BATCH_SIZE):
+            if not await cls._publish_next(failed):
+                return
+
+    @classmethod
+    async def _publish_next(cls, failed: list) -> bool:
         async with async_session() as db:
             try:
-                # Select unprocessed events up to OUTBOX_BATCH_SIZE
+                query = select(Outbox).where(Outbox.processed == False)  # noqa: E712
+                if failed:
+                    query = query.where(Outbox.id.notin_(failed))
                 result = await db.execute(
-                    select(Outbox)
-                    .where(Outbox.processed == False)
-                    .order_by(Outbox.created_at.asc())
-                    .limit(settings.OUTBOX_BATCH_SIZE)
-                    .with_for_update(skip_locked=True)
+                    query.order_by(Outbox.created_at.asc()).limit(1).with_for_update(skip_locked=True)
                 )
-                events = list(result.scalars().all())
-                
-                if not events:
-                    return
-
-                logger.info(f"Outbox worker polling found {len(events)} unprocessed events.")
-                
-                for event in events:
-                    try:
-                        # Publish event payload to Kafka topic
+                event = result.scalars().first()
+                if event is None:
+                    return False
+                try:
+                    if event.topic:
+                        # Routed event: the payload is the message, exactly as stored.
+                        await KafkaProducerClient.send_event(topic=event.topic, key=event.key, value=event.payload)
+                    else:
                         await KafkaProducerClient.send_event(
                             topic=USER_EVENTS_TOPIC,
                             key=str(event.id),
@@ -78,12 +85,12 @@ class OutboxWorker:
                                 "created_at": event.created_at.isoformat()
                             }
                         )
-                        # Set to processed on successful send/log
-                        event.processed = True
-                    except Exception as e:
-                        logger.error(f"Failed to publish outbox event {event.id} to Kafka: {e}")
-                
+                    event.processed = True
+                except Exception as e:
+                    logger.error(f"Failed to publish outbox event {event.id} to Kafka: {e}")
+                    failed.append(event.id)
                 await db.commit()
-            except Exception as e:
+                return True
+            except Exception:
                 await db.rollback()
-                raise e
+                raise

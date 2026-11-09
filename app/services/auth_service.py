@@ -28,7 +28,7 @@ class AuthService:
         """
         # Fetch user
         user = await UserRepository.get_by_email(db, login_payload.email)
-        if not user:
+        if not user or user.status == UserStatus.DELETED:  # a deleted account is "no such user"
             raise IncorrectPasswordException()
 
         # Check password hash matches

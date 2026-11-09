@@ -23,6 +23,10 @@ class Outbox(Base):
         JSONB,
         nullable=False
     )
+    # Optional routing: when `topic` is set the worker publishes `payload` as-is to that topic with this key.
+    # NULL (all older rows) keeps the original behaviour: the wrapped event on user-events keyed by the row id.
+    topic: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    key: Mapped[str | None] = mapped_column(String(100), nullable=True)
     processed: Mapped[bool] = mapped_column(
         Boolean,
         default=False,

@@ -50,6 +50,10 @@ class ProfileUpdate(BaseModel):
             raise ValueError("Avatar must be an https:// URL.")
         return v
 
+class DeleteAccountRequest(BaseModel):
+    password: str = Field(..., max_length=128)
+
+
 class PasswordChangeRequest(BaseModel):
     old_password: str
     new_password: str = Field(..., min_length=12, max_length=128)

@@ -1,14 +1,17 @@
-from fastapi import APIRouter, Cookie, Depends, HTTPException, status, Request
+from fastapi import APIRouter, Cookie, Depends, HTTPException, status, Request, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 from redis.asyncio import Redis
 
 from app.models.user import User
 from app.api.deps import get_db, get_current_user, get_redis
-from app.api.schemas.user import UserResponse, ProfileUpdate, PasswordChangeRequest
+from app.api.schemas.user import UserResponse, ProfileUpdate, PasswordChangeRequest, DeleteAccountRequest
 from app.services.user_service import UserService
 from app.services.password_service import PasswordService
 from app.services.audit_service import AuditService
 from app.services.session_service import SessionService
+from app.services.account_deletion_service import AccountDeletionService
+from app.security.password_hasher import PasswordHasher
+from app.security.rate_limiter import RedisRateLimiter
 from app.cache.jwt_blacklist import JWTBlacklist
 from app.core.exceptions import (
     AuthServiceException,
@@ -124,3 +127,37 @@ async def change_password(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+
+@router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_account(
+    request: Request,
+    payload: DeleteAccountRequest,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis | None = Depends(get_redis)
+) -> Response:
+    """
+    Delete the authenticated user's account after re-checking the password. PII is erased, every session and refresh
+    token ends, and one user.deleted event is queued in the same transaction. Access tokens already issued stay
+    valid until they expire (at most ACCESS_TOKEN_EXPIRE_MINUTES) except this request's own, which is blacklisted;
+    every service treats user.deleted as final.
+    """
+    await RedisRateLimiter.check_rate_limit(
+        request, "delete_account", limit=5, redis=redis, subject=str(current_user.id))
+    if not PasswordHasher.verify(current_user.password_hash, payload.password):
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password.")
+
+    ip_address = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
+    await AccountDeletionService.delete_account(db, current_user, ip_address, user_agent)
+    await db.commit()  # the deletion and its event are durable before we answer
+
+    jti = getattr(request.state, "jti", None)
+    token_exp = getattr(request.state, "token_exp", None)
+    if jti and token_exp:
+        from datetime import datetime, timezone
+        remaining = token_exp - int(datetime.now(timezone.utc).timestamp())
+        if remaining > 0:
+            await JWTBlacklist.blacklist_token(jti, remaining, redis=redis)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

@@ -11,7 +11,7 @@ import argparse
 import asyncio
 import sys
 
-from app.core.enums import UserRole
+from app.core.enums import UserRole, UserStatus
 from app.db.session import async_session
 from app.repositories.user_repository import UserRepository
 from app.services.audit_service import AuditService
@@ -23,7 +23,7 @@ async def set_role(email: str, new_role: str, session_factory=async_session) -> 
     """Set a user's role and write the audit row in one transaction. Returns (old, new). Raises LookupError."""
     async with session_factory() as db:
         user = await UserRepository.get_by_email(db, email)
-        if user is None:
+        if user is None or user.status == UserStatus.DELETED:
             raise LookupError(f"No such user: {email}")
         old = user.role
         user.role = new_role

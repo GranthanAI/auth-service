@@ -4,6 +4,7 @@ class UserStatus(str, Enum):
     PENDING = "PENDING"
     ACTIVE = "ACTIVE"
     SUSPENDED = "SUSPENDED"
+    DELETED = "DELETED"
 
 
 class UserRole(str, Enum):
