@@ -4,7 +4,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.deps import get_db
 from app.cache.redis import RedisClient
+from app.core.config import settings
 from app.events.producer import KafkaProducerClient
+from app.workers.outbox_worker import OutboxMetrics
 
 router = APIRouter(prefix="/health", tags=["health"])
 
@@ -41,10 +43,12 @@ async def check_health(
         is_healthy = False
         
     # 3. Verify Kafka Producer
-    if KafkaProducerClient._producer is not None:
+    if not settings.KAFKA_ENABLED:
+        kafka_status = "disabled (KAFKA_ENABLED=false): outbox rows stay unprocessed"
+    elif KafkaProducerClient._producer is not None:
         kafka_status = "healthy"
     else:
-        kafka_status = "unhealthy: connection offline (stub mode console logger active)"
+        kafka_status = "unhealthy: not connected (outbox rows wait and are retried)"
 
     # Handle unhealthy dependencies
     if not is_healthy:
@@ -57,4 +61,20 @@ async def check_health(
             "redis": redis_status,
             "kafka": kafka_status
         }
+    }
+
+
+@router.get("/ready")
+async def readiness(response: Response) -> dict:
+    """Not ready (503) when Kafka is enabled and the producer has been disconnected for more than 60 s: events
+    (user.deleted among them) are not leaving the service. Also reports the outbox counters."""
+    ready = KafkaProducerClient.ready()
+    if not ready:
+        response.status_code = status.HTTP_503_SERVICE_UNAVAILABLE
+    return {
+        "status": "ready" if ready else "not_ready",
+        "kafka_enabled": settings.KAFKA_ENABLED,
+        "kafka_connected": KafkaProducerClient._producer is not None,
+        "auth_outbox_pending": OutboxMetrics.pending,
+        "auth_outbox_publish_failed_total": OutboxMetrics.publish_failed_total,
     }

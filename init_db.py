@@ -105,6 +105,10 @@ DELETION_MIGRATION = [
     "ALTER TABLE users ADD COLUMN IF NOT EXISTS deleted_email_hash text",
     "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS topic varchar(100)",
     "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS key varchar(100)",
+    # P4d: retry bookkeeping for failed publishes
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS attempts integer NOT NULL DEFAULT 0",
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS last_error varchar(100)",
+    "ALTER TABLE outbox ADD COLUMN IF NOT EXISTS next_attempt_at timestamptz NOT NULL DEFAULT now()",
 ]
 
 

@@ -11,6 +11,10 @@ class Settings(BaseSettings):
     DATABASE_URL: str = "postgresql+asyncpg://postgres:1234@localhost:5432/auth_db"
     REDIS_URL: str = "redis://localhost:6379/0"
     KAFKA_BOOTSTRAP_SERVERS: str = "localhost:9092"
+    # false = stub mode: nothing is published and outbox rows stay unprocessed. Refused in production.
+    KAFKA_ENABLED: bool = True
+    KAFKA_RECONNECT_BASE_SECONDS: float = 1.0
+    KAFKA_RECONNECT_MAX_SECONDS: float = 30.0
     
     ENVIRONMENT: str = "development"
 
@@ -78,6 +82,9 @@ class Settings(BaseSettings):
     # Outbox Daemon Settings
     OUTBOX_POLL_INTERVAL_SECONDS: float = 2.0
     OUTBOX_BATCH_SIZE: int = 50
+    # A row whose publish failed is retried after base * 2^(attempts-1) seconds, capped. Rows are never given up on.
+    OUTBOX_RETRY_BASE_SECONDS: int = 5
+    OUTBOX_RETRY_MAX_SECONDS: int = 300
 
     # Kafka Optimization Settings
     KAFKA_LINGER_MS: int = 5
@@ -106,6 +113,8 @@ class Settings(BaseSettings):
         secret("JWT_SECRET_KEY", self.JWT_SECRET_KEY)
         if self.JWT_ALGORITHM not in ("HS256", "HS384", "HS512"):
             problems.append("JWT_ALGORITHM must be an HMAC algorithm (HS256/HS384/HS512)")
+        if not self.KAFKA_ENABLED:
+            problems.append("KAFKA_ENABLED must be true in production (stub mode would lose events)")
         if problems:
             raise ValueError("Unsafe production configuration: " + "; ".join(problems))
         return self
