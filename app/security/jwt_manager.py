@@ -10,7 +10,9 @@ ACCESS_TOKEN_ISSUER = "https://auth.granthan.com"
 
 class JWTManager:
     @staticmethod
-    def encode_access_token(user_id: uuid.UUID, email: str, expires_in_seconds: int) -> tuple[str, str]:
+    def encode_access_token(
+        user_id: uuid.UUID, email: str, expires_in_seconds: int, roles: list[str] | None = None
+    ) -> tuple[str, str]:
         """
         Generate a signed JWT access token.
         Returns a tuple of (token_string, jti_string).
@@ -21,6 +23,7 @@ class JWTManager:
             "iss": ACCESS_TOKEN_ISSUER,
             "sub": str(user_id),
             "email": email,
+            "roles": list(roles or []),
             "jti": jti,
             "iat": int(now.timestamp()),
             "exp": int(now.timestamp() + expires_in_seconds)

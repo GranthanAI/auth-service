@@ -49,7 +49,7 @@ class AuthService:
             user = await UserRepository.update(db, user, {"status": UserStatus.ACTIVE}) or user
 
         # Generate access token
-        access_token, access_jti, expires_in = JWTService.generate_access_token(user.id, user.email)
+        access_token, access_jti, expires_in = JWTService.generate_access_token(user.id, user.email, user.role)
 
         # Generate refresh token
         plain_refresh_token, db_token = await RefreshTokenService.create_refresh_token(db, user.id)
@@ -114,9 +114,11 @@ class AuthService:
         user = await UserRepository.get_by_id(db, session.user_id)
         if not user or user.status != UserStatus.ACTIVE:
             raise AuthServiceException("User account is inactive.")
+        # Re-read the role from the database (not from any cache), so a revoked role disappears at this refresh.
+        await db.refresh(user, ["role", "status"])
 
         # Issue new Access JWT
-        access_token, access_jti, expires_in = JWTService.generate_access_token(user.id, user.email)
+        access_token, access_jti, expires_in = JWTService.generate_access_token(user.id, user.email, user.role)
 
         return access_token, new_plain_token, expires_in
 

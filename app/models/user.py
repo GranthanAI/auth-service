@@ -1,6 +1,6 @@
 import uuid
 from datetime import datetime
-from sqlalchemy import String, Boolean, DateTime, Enum as SQLEnum, func
+from sqlalchemy import String, Text, Boolean, DateTime, CheckConstraint, Enum as SQLEnum, func, text
 from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -9,6 +9,9 @@ from app.core.enums import UserStatus
 
 class User(Base):
     __tablename__ = "users"
+    __table_args__ = (
+        CheckConstraint("role IN ('user','support','billing_admin','admin')", name="ck_users_role"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True),
@@ -58,4 +61,11 @@ class User(Base):
     last_login: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True),
         nullable=True
+    )
+    # Staff role (granted only with `python -m app.cli grant-role`); drives the JWT "roles" claim.
+    role: Mapped[str] = mapped_column(
+        Text,
+        nullable=False,
+        default="user",
+        server_default=text("'user'")
     )

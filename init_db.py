@@ -71,11 +71,38 @@ async def migrate_hash_otp():
     await engine.dispose()
 
 
+# Idempotent upgrade of an existing database (the schema is created by create_all, which never alters a table):
+# users.role (P4a). A fresh database already has the column and the constraint from create_all.
+ROLE_MIGRATION = [
+    "ALTER TABLE users ADD COLUMN IF NOT EXISTS role text NOT NULL DEFAULT 'user'",
+    """
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_constraint
+                 WHERE conname = 'ck_users_role' AND conrelid = 'users'::regclass) THEN
+    ALTER TABLE users ADD CONSTRAINT ck_users_role CHECK (role IN ('user','support','billing_admin','admin'));
+  END IF;
+END $$;
+""",
+]
+
+
+async def migrate_roles(engine=None):
+    own = engine is None
+    engine = engine or create_async_engine(settings.DATABASE_URL)
+    async with engine.begin() as conn:
+        for stmt in ROLE_MIGRATION:
+            await conn.execute(text(stmt))
+    if own:
+        await engine.dispose()
+
+
 async def main():
     try:
         await create_database_if_not_exists()
         await create_tables()
         await migrate_hash_otp()
+        await migrate_roles()
         print("Database initialization completed successfully.")
     except Exception as e:
         print(f"Error during database initialization: {e}")

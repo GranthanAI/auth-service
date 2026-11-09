@@ -22,6 +22,7 @@ class UserResponse(BaseModel):
     avatar_url: str | None
     is_email_verified: bool
     status: UserStatus
+    role: str
     created_at: datetime
     updated_at: datetime
     last_login: datetime | None
