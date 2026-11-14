@@ -162,3 +162,11 @@ Kafka topic `user.deleted`, message key = `user_id`, value (exactly these fields
 Delivery is at-least-once (the outbox worker commits each message in its own transaction, so a restart never replays
 finished ones, but a crash between send and commit can repeat one): consumers dedupe on `event_id`. No PII in the event.
 Outbox rows with a `topic` are published as-is to that topic; older rows still go wrapped to `user-events`.
+
+## Troubleshooting: `POST /auth/register` returns 500
+
+Almost always the database is behind the code (`create_all` never alters an existing table), so queries fail with
+`column users.role does not exist` or `column outbox.topic does not exist`. Run `python init_db.py` against the database
+the service really uses; it is idempotent. On Windows, check which server answers on port 5432: a native PostgreSQL
+service and the Docker one can both listen there (`netstat -ano | findstr :5432`), and `localhost:5432` may reach the
+native one. The shared Docker Postgres is also published on 5433.
