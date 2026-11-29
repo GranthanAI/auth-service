@@ -18,6 +18,14 @@ class IncorrectPasswordException(AuthServiceException):
     def __init__(self):
         super().__init__("The specified current password is incorrect.")
 
+class NoPasswordSetException(AuthServiceException):
+    def __init__(self):
+        super().__init__("Use 'Forgot password' to set one")
+
+class LastSignInMethodException(AuthServiceException):
+    def __init__(self):
+        super().__init__("Set a password before removing Google sign-in.")
+
 class SamePasswordException(AuthServiceException):
     def __init__(self):
         super().__init__("The new password cannot be the same as the old password.")

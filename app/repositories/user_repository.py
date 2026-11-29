@@ -2,6 +2,7 @@ import uuid
 from sqlalchemy import select, func
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.enums import UserStatus
 from app.models.user import User
 from app.api.schemas.user import UserCreate
 
@@ -23,6 +24,15 @@ class UserRepository:
             password_hash=hashed_password,
             full_name=user_create.full_name,
         )
+        db.add(db_user)
+        await db.flush()
+        return db_user
+
+    @staticmethod
+    async def create_external(db: AsyncSession, email: str, full_name: str | None, avatar_url: str | None) -> User:
+        """A user created by a third-party sign-in: verified, ACTIVE, no password."""
+        db_user = User(email=email.lower(), password_hash=None, full_name=full_name, avatar_url=avatar_url,
+                       is_email_verified=True, status=UserStatus.ACTIVE)
         db.add(db_user)
         await db.flush()
         return db_user

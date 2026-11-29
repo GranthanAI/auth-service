@@ -3,6 +3,7 @@ from app.email.sender import EmailMessage
 
 KIND_VERIFICATION_OTP = "verification_otp"
 KIND_PASSWORD_RESET = "password_reset"
+KIND_GOOGLE_LINKED = "google_linked"
 
 
 def render(kind: str, to_email: str, payload: dict) -> EmailMessage:
@@ -24,6 +25,15 @@ def render(kind: str, to_email: str, payload: dict) -> EmailMessage:
                 f"Use the link below to choose a new password:\n\n{link}\n\n"
                 f"It expires in {settings.PASSWORD_RESET_EXPIRE_HOURS} hour(s). "
                 "If you did not request this, ignore this email; your password is unchanged."
+            ),
+        )
+    if kind == KIND_GOOGLE_LINKED:
+        return EmailMessage(
+            to=to_email,
+            subject="Google sign-in was added to your account",
+            body=(
+                "Google sign-in was added to your Granthan account. You can now sign in with Google or with your password.\n\n"
+                "If this was not you, reset your password and remove Google sign-in from your account settings."
             ),
         )
     raise ValueError(f"unknown email kind: {kind}")

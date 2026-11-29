@@ -12,13 +12,17 @@ from app.api.schemas.auth import (
     EmailVerifyRequest,
     ResendVerifyRequest,
     ForgotPasswordRequest,
-    ResetPasswordRequest
+    ResetPasswordRequest,
+    GoogleSignInRequest,
+    GoogleTokenResponse,
 )
 from app.services.user_service import UserService
 from app.services.auth_service import AuthService
 from app.services.verification_service import VerificationService
 from app.services.password_reset_service import PasswordResetService
 from app.services.audit_service import AuditService
+from app.services.google_auth_service import GoogleAuthService
+from app.security.google_verifier import GoogleTokenInvalid
 from app.repositories.user_repository import UserRepository
 from app.security.rate_limiter import RedisRateLimiter, client_ip as get_client_ip
 from app.core.config import settings
@@ -151,6 +155,48 @@ async def login(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
         )
+
+@router.post("/google", response_model=GoogleTokenResponse)
+async def google_sign_in(
+    response: Response,
+    request: Request,
+    payload: GoogleSignInRequest,
+    db: AsyncSession = Depends(get_db),
+    redis: Redis | None = Depends(get_redis)
+) -> GoogleTokenResponse:
+    """
+    Sign in with a Google Identity Services ID token (the frontend sends the credential and the nonce it gave Google).
+    Verifies the token, finds / links / creates the user, then behaves exactly like a successful login.
+    """
+    if not settings.GOOGLE_SIGNIN_ENABLED:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not Found")
+    await RedisRateLimiter.check_rate_limit(request, "google_signin", limit=20, redis=redis)
+
+    ip_address = request.client.host if request.client else None
+    user_agent = request.headers.get("user-agent")
+    try:
+        result = await GoogleAuthService.sign_in(db, payload.credential, payload.nonce, ip_address, user_agent)
+    except GoogleTokenInvalid:
+        await db.commit()  # keep the audit row; get_db rolls back when an exception propagates
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "GOOGLE_TOKEN_INVALID", "message": "Google sign-in failed."}
+        )
+    except AuthServiceException as e:
+        await db.commit()  # the refusal was audited
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
+
+    response.set_cookie(
+        key="refresh_token",
+        value=result.refresh_token,
+        httponly=True,
+        secure=True,
+        samesite="strict",
+        path="/",
+        max_age=30 * 24 * 60 * 60  # 30 days
+    )
+    return GoogleTokenResponse(
+        access_token=result.access_token, expires_in=result.expires_in, is_new_user=result.is_new_user)
 
 @router.post("/refresh", response_model=TokenResponse)
 async def refresh_token(

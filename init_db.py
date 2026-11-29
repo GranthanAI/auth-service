@@ -12,6 +12,7 @@ from app.models.password_reset import PasswordReset
 from app.models.audit_log import AuditLog
 from app.models.outbox import Outbox
 from app.models.email_outbox import EmailOutbox
+from app.models.user_identity import UserIdentity
 
 from app.core.config import settings
 
@@ -125,6 +126,36 @@ async def migrate_deletion(engine=None):
         await engine.dispose()
 
 
+# P5: Sign in with Google. user_identities (create_all makes it on a fresh database; these statements are the idempotent
+# upgrade of an existing one) and users.password_hash becomes nullable (a Google-created account has no password yet).
+GOOGLE_MIGRATION = [
+    """
+CREATE TABLE IF NOT EXISTS user_identities (
+  id uuid PRIMARY KEY,
+  user_id uuid NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  provider text NOT NULL,
+  subject text NOT NULL,
+  email text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  last_used_at timestamptz
+)
+""",
+    "CREATE UNIQUE INDEX IF NOT EXISTS uq_user_identities_provider_subject ON user_identities (provider, subject)",
+    "CREATE INDEX IF NOT EXISTS ix_user_identities_user_id ON user_identities (user_id)",
+    "ALTER TABLE users ALTER COLUMN password_hash DROP NOT NULL",
+]
+
+
+async def migrate_google(engine=None):
+    own = engine is None
+    engine = engine or create_async_engine(settings.DATABASE_URL)
+    async with engine.begin() as conn:
+        for stmt in GOOGLE_MIGRATION:
+            await conn.execute(text(stmt))
+    if own:
+        await engine.dispose()
+
+
 async def main():
     try:
         await create_database_if_not_exists()
@@ -132,6 +163,7 @@ async def main():
         await migrate_hash_otp()
         await migrate_roles()
         await migrate_deletion()
+        await migrate_google()
         print("Database initialization completed successfully.")
     except Exception as e:
         print(f"Error during database initialization: {e}")

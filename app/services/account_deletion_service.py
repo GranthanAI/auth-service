@@ -12,6 +12,7 @@ from app.models.email_outbox import EmailOutbox
 from app.models.email_verification import EmailVerification
 from app.models.password_reset import PasswordReset
 from app.models.user import User
+from app.repositories.identity_repository import IdentityRepository
 from app.repositories.refresh_token_repository import RefreshTokenRepository
 from app.repositories.session_repository import SessionRepository
 from app.services.audit_service import AuditService
@@ -50,6 +51,8 @@ class AccountDeletionService:
         # presenting one later is an unknown token, exactly as for an account that never existed.
         await SessionRepository.delete_all_for_user(db, user.id)
         await RefreshTokenRepository.delete_all_for_user(db, user.id)
+        # The row is erased in place (not deleted), so the FK cascade does not fire: remove the linked identities.
+        await IdentityRepository.delete_for_user(db, user.id)
 
         # No pending mail (a verification code, a reset link) may reach the old address, and no emailed code or
         # link may work any more.

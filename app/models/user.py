@@ -25,9 +25,10 @@ class User(Base):
         index=True,
         nullable=False
     )
-    password_hash: Mapped[str] = mapped_column(
+    # NULL for an account created through Google sign-in until the user sets a first password (forgot-password).
+    password_hash: Mapped[str | None] = mapped_column(
         String(255),
-        nullable=False
+        nullable=True
     )
     full_name: Mapped[str | None] = mapped_column(
         String(100),

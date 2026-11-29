@@ -28,3 +28,11 @@ class ResetPasswordRequest(BaseModel):
     @classmethod
     def validate_reset_password_strength(cls, v: str) -> str:
         return validate_password_strength(v)
+
+
+class GoogleSignInRequest(BaseModel):
+    credential: str = Field(..., min_length=1, max_length=8192)
+    nonce: str = Field(..., min_length=1, max_length=512)
+
+class GoogleTokenResponse(TokenResponse):
+    is_new_user: bool

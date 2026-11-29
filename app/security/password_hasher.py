@@ -14,6 +14,19 @@ class PasswordHasher:
         """Hash a password using Argon2id."""
         return cls._ph.hash(password)
 
+    _dummy_hash: str | None = None
+
+    @classmethod
+    def verify_or_dummy(cls, password_hash: str | None, password: str) -> bool:
+        """Like verify, but a missing hash (Google-only account) costs the same Argon2 work and is always False, so
+        it cannot be told apart from a wrong password by status or timing."""
+        if password_hash is None:
+            if cls._dummy_hash is None:
+                cls._dummy_hash = cls._ph.hash("dummy-password-for-constant-time")
+            cls.verify(cls._dummy_hash, password)
+            return False
+        return cls.verify(password_hash, password)
+
     @classmethod
     def verify(cls, password_hash: str, password: str) -> bool:
         """Verify a password against an Argon2id hash."""

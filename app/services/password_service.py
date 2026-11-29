@@ -5,7 +5,7 @@ from app.services.user_service import UserService
 from app.repositories.user_repository import UserRepository
 from app.security.password_hasher import PasswordHasher
 from app.security.validators import validate_password_strength
-from app.core.exceptions import IncorrectPasswordException, SamePasswordException
+from app.core.exceptions import IncorrectPasswordException, SamePasswordException, NoPasswordSetException
 
 class PasswordService:
     @staticmethod
@@ -22,6 +22,9 @@ class PasswordService:
         """
         # Fetch the user
         user = await UserService.get_user_by_id(db, user_id)
+
+        if user.password_hash is None:
+            raise NoPasswordSetException()
 
         # Verify old password
         if not PasswordHasher.verify(user.password_hash, old_password):

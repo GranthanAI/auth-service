@@ -62,3 +62,8 @@ class PasswordChangeRequest(BaseModel):
     @classmethod
     def validate_new_password_strength_rule(cls, v: str) -> str:
         return validate_password_strength(v)
+
+
+class MeResponse(UserResponse):
+    has_password: bool
+    sign_in_methods: list[str]

@@ -26,6 +26,7 @@ import app.models.password_reset  # noqa: F401
 import app.models.refresh_token  # noqa: F401
 import app.models.session  # noqa: F401
 import app.models.user  # noqa: F401
+import app.models.user_identity  # noqa: F401
 from app.core.enums import UserStatus
 from app.db.base import Base
 from app.models.user import User

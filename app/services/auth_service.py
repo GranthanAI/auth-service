@@ -32,7 +32,7 @@ class AuthService:
             raise IncorrectPasswordException()
 
         # Check password hash matches
-        if not PasswordHasher.verify(user.password_hash, login_payload.password):
+        if not PasswordHasher.verify_or_dummy(user.password_hash, login_payload.password):
             raise IncorrectPasswordException()
 
         # Enforce account status check
@@ -48,6 +48,14 @@ class AuthService:
             # so every endpoint agrees with login; otherwise /auth/me rejects the token login just issued.
             user = await UserRepository.update(db, user, {"status": UserStatus.ACTIVE}) or user
 
+        return await AuthService.issue_session(db, user, ip_address, user_agent)
+
+    @staticmethod
+    async def issue_session(
+        db: AsyncSession, user, ip_address: str | None, user_agent: str | None
+    ) -> tuple[str, str, int]:
+        """The tail of a successful login (shared with Google sign-in): access token, refresh token, device session,
+        last_login. Returns (access_token, plain_refresh_token, expires_in)."""
         # Generate access token
         access_token, access_jti, expires_in = JWTService.generate_access_token(user.id, user.email, user.role)
 

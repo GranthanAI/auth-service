@@ -75,6 +75,11 @@ class Settings(BaseSettings):
     EMAIL_RETRY_BASE_SECONDS: int = 30
     EMAIL_RETRY_MAX_SECONDS: int = 3600
 
+    # Sign in with Google (ID token posted by the frontend; no redirect flow, no client secret). GOOGLE_CLIENT_IDS is a
+    # comma-separated list of OAuth web client ids; the token's aud must be one of them.
+    GOOGLE_SIGNIN_ENABLED: bool = False
+    GOOGLE_CLIENT_IDS: str = ""
+
     # Token Expirations
     OTP_EXPIRE_MINUTES: int = 15
     PASSWORD_RESET_EXPIRE_HOURS: int = 1
@@ -90,6 +95,10 @@ class Settings(BaseSettings):
     KAFKA_LINGER_MS: int = 5
 
 # Instantiated once to act as a global singleton config
+
+    @property
+    def google_client_id_list(self) -> list[str]:
+        return [c.strip() for c in self.GOOGLE_CLIENT_IDS.split(",") if c.strip()]
 
     @model_validator(mode="after")
     def _validate_email_config(self):
@@ -115,6 +124,8 @@ class Settings(BaseSettings):
             problems.append("JWT_ALGORITHM must be an HMAC algorithm (HS256/HS384/HS512)")
         if not self.KAFKA_ENABLED:
             problems.append("KAFKA_ENABLED must be true in production (stub mode would lose events)")
+        if self.GOOGLE_SIGNIN_ENABLED and not self.google_client_id_list:
+            problems.append("GOOGLE_CLIENT_IDS must list at least one client id when GOOGLE_SIGNIN_ENABLED is true")
         if problems:
             raise ValueError("Unsafe production configuration: " + "; ".join(problems))
         return self

@@ -67,7 +67,7 @@ class PasswordResetService:
         validate_password_strength(new_password)
 
         # Mismatch check to avoid same password
-        if PasswordHasher.verify(user.password_hash, new_password):
+        if user.password_hash is not None and PasswordHasher.verify(user.password_hash, new_password):
             raise SamePasswordException()
 
         # Hash new password
