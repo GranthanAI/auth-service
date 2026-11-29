@@ -18,6 +18,10 @@ class Settings(BaseSettings):
     
     ENVIRONMENT: str = "development"
 
+    # Sentry: no DSN = disabled. SENTRY_ENVIRONMENT defaults to ENVIRONMENT; SENTRY_RELEASE is the git sha.
+    SENTRY_DSN: str = ""
+    SENTRY_ENVIRONMENT: str = ""
+    SENTRY_RELEASE: str = ""
 
     JWT_SECRET_KEY: str = "supersecretjwtkeyforauthservicelocaldvelopment12345"
     JWT_ALGORITHM: str = "HS256"

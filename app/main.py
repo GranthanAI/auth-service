@@ -5,6 +5,10 @@ from app.api.routers import auth, users, sessions, health
 from app.api.middleware import SecurityHeadersMiddleware
 from app.lifespan import lifespan
 from app.core.config import settings
+from app.core.sentry import init_sentry_from_settings
+
+# Initialised at import so every uvicorn worker has it; the outbox and email workers run inside this process (lifespan).
+init_sentry_from_settings(settings)
 
 app = FastAPI(
     title="Granthan Auth Service",
