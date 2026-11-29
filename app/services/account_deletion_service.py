@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.enums import UserStatus
 from app.events.outbox_publisher import OutboxPublisher
 from app.events.topics import USER_DELETED_TOPIC
+from app.models.account_deletion_code import AccountDeletionCode
 from app.models.email_outbox import EmailOutbox
 from app.models.email_verification import EmailVerification
 from app.models.password_reset import PasswordReset
@@ -57,6 +58,7 @@ class AccountDeletionService:
         # No pending mail (a verification code, a reset link) may reach the old address, and no emailed code or
         # link may work any more.
         await db.execute(delete(EmailOutbox).where(func.lower(EmailOutbox.to_email) == original_email))
+        await db.execute(delete(AccountDeletionCode).where(AccountDeletionCode.user_id == user.id))
         await db.execute(update(EmailVerification).where(EmailVerification.user_id == user.id).values(used=True))
         await db.execute(update(PasswordReset).where(PasswordReset.user_id == user.id).values(used=True))
 

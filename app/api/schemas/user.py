@@ -51,7 +51,8 @@ class ProfileUpdate(BaseModel):
         return v
 
 class DeleteAccountRequest(BaseModel):
-    password: str = Field(..., max_length=128)
+    password: str | None = Field(None, max_length=128)
+    code: str | None = Field(None, max_length=16)
 
 
 class PasswordChangeRequest(BaseModel):

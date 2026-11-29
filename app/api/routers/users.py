@@ -10,6 +10,7 @@ from app.services.password_service import PasswordService
 from app.services.audit_service import AuditService
 from app.services.session_service import SessionService
 from app.services.account_deletion_service import AccountDeletionService
+from app.services.deletion_code_service import DeletionCodeService
 from app.services.google_auth_service import GoogleAuthService
 from app.security.password_hasher import PasswordHasher
 from app.security.rate_limiter import RedisRateLimiter
@@ -156,6 +157,22 @@ async def change_password(
         )
 
 
+@router.post("/me/delete-code", status_code=status.HTTP_204_NO_CONTENT)
+async def send_delete_code(
+    request: Request,
+    current_user: User = Depends(get_current_user),
+    db: AsyncSession = Depends(get_db),
+    redis: Redis | None = Depends(get_redis)
+) -> Response:
+    """Email a 6-digit code (10 min, 5 attempts) that confirms account deletion for users without a password.
+    Always 204, whether or not the user has a password. 3 per hour per user."""
+    await RedisRateLimiter.check_rate_limit(
+        request, "delete_code", limit=3, window_seconds=3600, redis=redis, subject=str(current_user.id))
+    await DeletionCodeService.issue(db, current_user)
+    await db.commit()
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.delete("/me", status_code=status.HTTP_204_NO_CONTENT)
 async def delete_account(
     request: Request,
@@ -172,8 +189,15 @@ async def delete_account(
     """
     await RedisRateLimiter.check_rate_limit(
         request, "delete_account", limit=5, redis=redis, subject=str(current_user.id))
-    if not PasswordHasher.verify_or_dummy(current_user.password_hash, payload.password):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Incorrect password.")
+    if current_user.password_hash is not None:
+        confirmed = payload.password is not None and PasswordHasher.verify_or_dummy(
+            current_user.password_hash, payload.password)
+    else:
+        confirmed = bool(payload.code) and await DeletionCodeService.consume(db, current_user.id, payload.code)
+        if not confirmed:
+            await db.commit()  # keep the attempt count / spent code even though we refuse
+    if not confirmed:
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Couldn't confirm it's you.")
 
     ip_address = request.client.host if request.client else None
     user_agent = request.headers.get("user-agent")

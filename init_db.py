@@ -8,6 +8,7 @@ from app.models.user import User
 from app.models.refresh_token import RefreshToken
 from app.models.session import Session
 from app.models.email_verification import EmailVerification
+from app.models.account_deletion_code import AccountDeletionCode  # noqa: F401
 from app.models.password_reset import PasswordReset
 from app.models.audit_log import AuditLog
 from app.models.outbox import Outbox

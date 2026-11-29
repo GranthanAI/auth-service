@@ -449,3 +449,125 @@ async def test_init_db_google_migration_upgrades_an_old_database_and_is_idempote
             assert {"uq_user_identities_provider_subject", "ix_user_identities_user_id"} <= idx
     finally:
         await engine.dispose()
+
+
+# -- account deletion without a password (A1) and first-password reset (A2) ---
+
+from app.models.account_deletion_code import AccountDeletionCode  # noqa: E402
+
+DELETE_MSG = {"detail": "Couldn't confirm it's you."}
+
+
+async def send_code(client, session_factory, uid, email):
+    r = await client.post("/auth/me/delete-code", headers=bearer(uid, email))
+    assert r.status_code == 204, r.text
+    mails = [m for m in await rows(session_factory, EmailOutbox, EmailOutbox.kind == "account_deletion_code")
+             if m.to_email == email]
+    return mails[-1].payload["code"]
+
+
+async def delete_with(client, uid, email, **body):
+    return await client.request("DELETE", "/auth/me", headers=bearer(uid, email), json=body)
+
+
+async def test_password_user_deletes_with_password_and_code_is_refused(client, session_factory):
+    uid = await add_user(session_factory, "pw@example.com")
+    code = await send_code(client, session_factory, uid, "pw@example.com")
+    r = await delete_with(client, uid, "pw@example.com", code=code)
+    assert (r.status_code, r.json()) == (401, DELETE_MSG)
+    r = await delete_with(client, uid, "pw@example.com", password="wrong-password-1!")
+    assert (r.status_code, r.json()) == (401, DELETE_MSG)
+    assert (await delete_with(client, uid, "pw@example.com", password=PASSWORD)).status_code == 204
+    assert await rows(session_factory, AccountDeletionCode) == []
+
+
+async def test_google_only_user_deletes_with_a_code_once(client, session_factory):
+    uid = await add_user(session_factory, "g@example.com", password=None)
+    assert (await delete_with(client, uid, "g@example.com")).status_code == 401
+    code = await send_code(client, session_factory, uid, "g@example.com")
+    (row,) = await rows(session_factory, AccountDeletionCode)
+    assert row.code_hash != code and len(row.code_hash) == 64
+    wrong = "000000" if code != "000000" else "111111"
+    r = await delete_with(client, uid, "g@example.com", code=wrong)
+    assert (r.status_code, r.json()) == (401, DELETE_MSG)
+    assert (await delete_with(client, uid, "g@example.com", code=code)).status_code == 204
+    (user,) = await rows(session_factory, User)
+    assert user.status == UserStatus.DELETED
+    assert await rows(session_factory, AccountDeletionCode) == []
+    assert len(await rows(session_factory, Outbox, Outbox.event_type == "user.deleted")) == 1
+
+
+async def test_used_code_cannot_be_reused(client, session_factory):
+    uid = await add_user(session_factory, "re@example.com", password=None)
+    code = await send_code(client, session_factory, uid, "re@example.com")
+    async with session_factory() as db:  # consume it without deleting the account
+        from app.services.deletion_code_service import DeletionCodeService
+        assert await DeletionCodeService.consume(db, uid, code) is True
+        await db.commit()
+    r = await delete_with(client, uid, "re@example.com", code=code)
+    assert (r.status_code, r.json()) == (401, DELETE_MSG)
+
+
+async def test_expired_code_is_refused(client, session_factory):
+    uid = await add_user(session_factory, "ex@example.com", password=None)
+    code = await send_code(client, session_factory, uid, "ex@example.com")
+    async with session_factory() as db:
+        row = await db.get(AccountDeletionCode, uid)
+        row.expires_at = datetime.now(timezone.utc) - timedelta(seconds=1)
+        await db.commit()
+    r = await delete_with(client, uid, "ex@example.com", code=code)
+    assert (r.status_code, r.json()) == (401, DELETE_MSG)
+
+
+async def test_five_wrong_attempts_burn_the_code(client, session_factory):
+    uid = await add_user(session_factory, "at@example.com", password=None)
+    code = await send_code(client, session_factory, uid, "at@example.com")
+    wrong = "000000" if code != "000000" else "111111"
+    from app.services.deletion_code_service import DeletionCodeService
+    for _ in range(5):  # at the service: the endpoint's own 5/min limit would answer 429 first
+        async with session_factory() as db:
+            assert await DeletionCodeService.consume(db, uid, wrong) is False
+            await db.commit()
+    r = await delete_with(client, uid, "at@example.com", code=code)
+    assert (r.status_code, r.json()) == (401, DELETE_MSG)
+    assert await rows(session_factory, AccountDeletionCode) == []
+
+
+async def test_new_code_replaces_the_old_one(client, session_factory):
+    uid = await add_user(session_factory, "nw@example.com", password=None)
+    first = await send_code(client, session_factory, uid, "nw@example.com")
+    await client.post("/auth/me/delete-code", headers=bearer(uid, "nw@example.com"))
+    assert len(await rows(session_factory, AccountDeletionCode)) == 1
+    mails = await rows(session_factory, EmailOutbox, EmailOutbox.kind == "account_deletion_code")
+    second = [m.payload["code"] for m in mails if m.payload["code"] != first]
+    if second:  # (a 1-in-900000 collision would make both equal)
+        assert (await delete_with(client, uid, "nw@example.com", code=first)).status_code == 401
+
+
+async def test_delete_code_is_rate_limited_to_3_per_hour_and_needs_auth(client, session_factory):
+    assert (await client.post("/auth/me/delete-code")).status_code in (401, 403)
+    uid = await add_user(session_factory, "rl@example.com", password=None)
+    codes = [(await client.post("/auth/me/delete-code", headers=bearer(uid, "rl@example.com"))).status_code
+             for _ in range(4)]
+    assert codes == [204, 204, 204, 429]
+
+
+async def test_delete_code_does_not_log_the_code(client, session_factory, caplog):
+    uid = await add_user(session_factory, "lg@example.com", password=None)
+    with caplog.at_level("DEBUG"):
+        code = await send_code(client, session_factory, uid, "lg@example.com")
+        await delete_with(client, uid, "lg@example.com", code=code)
+    assert code not in caplog.text
+
+
+async def test_reset_on_a_null_hash_user_sets_password_and_revokes_sessions(client, session_factory):
+    uid = await add_user(session_factory, "nh@example.com", password=None, sessions=2)
+    assert (await client.get("/auth/me", headers=bearer(uid, "nh@example.com"))).json()["has_password"] is False
+    await client.post("/auth/forgot-password", json={"email": "nh@example.com"})
+    (mail,) = await rows(session_factory, EmailOutbox, EmailOutbox.kind == "password_reset")
+    r = await client.post("/auth/reset-password",
+                          json={"token": mail.payload["token"], "new_password": "BrandNewPassw0rd!"})
+    assert r.status_code == 200, r.text
+    assert await rows(session_factory, Session, Session.user_id == uid) == []
+    assert all(t.revoked for t in await rows(session_factory, RefreshToken, RefreshToken.user_id == uid))
+    assert (await client.get("/auth/me", headers=bearer(uid, "nh@example.com"))).json()["has_password"] is True

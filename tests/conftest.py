@@ -18,6 +18,7 @@ import pytest_asyncio
 from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+import app.models.account_deletion_code  # noqa: F401
 import app.models.email_verification  # noqa: F401  (register every table on Base.metadata)
 import app.models.audit_log  # noqa: F401
 import app.models.outbox  # noqa: F401

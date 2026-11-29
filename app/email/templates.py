@@ -4,6 +4,7 @@ from app.email.sender import EmailMessage
 KIND_VERIFICATION_OTP = "verification_otp"
 KIND_PASSWORD_RESET = "password_reset"
 KIND_GOOGLE_LINKED = "google_linked"
+KIND_ACCOUNT_DELETION_CODE = "account_deletion_code"
 
 
 def render(kind: str, to_email: str, payload: dict) -> EmailMessage:
@@ -34,6 +35,16 @@ def render(kind: str, to_email: str, payload: dict) -> EmailMessage:
             body=(
                 "Google sign-in was added to your Granthan account. You can now sign in with Google or with your password.\n\n"
                 "If this was not you, reset your password and remove Google sign-in from your account settings."
+            ),
+        )
+    if kind == KIND_ACCOUNT_DELETION_CODE:
+        return EmailMessage(
+            to=to_email,
+            subject="Your Granthan account deletion code",
+            body=(
+                f"Your code to delete your Granthan account is {payload['code']}.\n\n"
+                f"It expires in {payload.get('minutes', 10)} minutes. If you did not ask to delete your account, "
+                "ignore this email and consider resetting your password."
             ),
         )
     raise ValueError(f"unknown email kind: {kind}")

@@ -170,3 +170,14 @@ Almost always the database is behind the code (`create_all` never alters an exis
 the service really uses; it is idempotent. On Windows, check which server answers on port 5432: a native PostgreSQL
 service and the Docker one can both listen there (`netstat -ano | findstr :5432`), and `localhost:5432` may reach the
 native one. The shared Docker Postgres is also published on 5433.
+
+## Accounts without a password (Google-only)
+
+- **First password:** a signed-in user with no password (`has_password: false` on `GET /auth/me`) sets one through the
+  reset email: `POST /auth/forgot-password` with their own address, then `POST /auth/reset-password` with the emailed
+  token. Reset revokes every session and refresh token, exactly as for any reset. `change-password` answers 409 `NO_PASSWORD_SET`.
+- **Deleting the account:** `DELETE /auth/me` takes `{password?, code?}`. A user with a password must send the password
+  (a code is not accepted). A user without one calls `POST /auth/me/delete-code` (auth required, 3 per hour per user, always
+  204), receives a 6-digit code by email (template `account_deletion_code`, valid 10 minutes, 5 attempts, a new code
+  replaces the old one) and sends it as `code`. Every failure is 401 `Couldn't confirm it's you.`.
+  Only a keyed hash is stored, in the `account_deletion_codes` table (created by `make init-db`; one row per user, removed with the account).
