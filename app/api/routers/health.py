@@ -5,6 +5,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.api.deps import get_db
 from app.cache.redis import RedisClient
 from app.core.config import settings
+from app.core.metrics import render_all
 from app.events.producer import KafkaProducerClient
 from app.workers.outbox_worker import OutboxMetrics
 
@@ -78,3 +79,12 @@ async def readiness(response: Response) -> dict:
         "auth_outbox_pending": OutboxMetrics.pending,
         "auth_outbox_publish_failed_total": OutboxMetrics.publish_failed_total,
     }
+
+metrics_router = APIRouter()
+
+
+@metrics_router.get("/metrics", include_in_schema=False)
+async def metrics() -> Response:
+    """Prometheus metrics. Internal service: reachable on the cluster network only; the gateway does not route /metrics."""
+    body, content_type = render_all()
+    return Response(content=body, media_type=content_type)

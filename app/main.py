@@ -28,6 +28,7 @@ app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(sessions.router)
 app.include_router(health.router)
+app.include_router(health.metrics_router)
 
 @app.get("/")
 async def root():

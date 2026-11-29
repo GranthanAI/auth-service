@@ -26,6 +26,7 @@ from app.security.google_verifier import GoogleTokenInvalid
 from app.repositories.user_repository import UserRepository
 from app.security.rate_limiter import RedisRateLimiter, client_ip as get_client_ip
 from app.core.config import settings
+from app.core.metrics import LOGINS, REFRESH, REGISTRATIONS
 from app.cache.login_attempt_cache import LoginAttemptCache
 from app.core.exceptions import (
     UserAlreadyExistsException,
@@ -61,6 +62,7 @@ async def register(
         
         # Verification code only when EMAIL_VERIFICATION_REQUIRED (otherwise the account is already ACTIVE)
         await VerificationService.on_registration(db, user.id)
+        REGISTRATIONS.labels(method="password").inc()
         
         # Log Audit Log
         await AuditService.log_action(
@@ -102,6 +104,7 @@ async def login(
     client_ip = get_client_ip(request)
     remaining = await LoginAttemptCache.get_lockout_remaining(client_ip, login_payload.email, redis=redis)
     if remaining > 0:
+        LOGINS.labels(method="password", outcome="locked").inc()
         minutes = max(1, -(-remaining // 60))
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
@@ -116,6 +119,7 @@ async def login(
             db, login_payload, ip_address, user_agent
         )
         
+        LOGINS.labels(method="password", outcome="success").inc()
         # Reset lockout attempts on successful login
         await LoginAttemptCache.reset(client_ip, login_payload.email, redis=redis)
 
@@ -144,6 +148,7 @@ async def login(
         )
         return TokenResponse(access_token=access_token, expires_in=expires_in)
     except IncorrectPasswordException:
+        LOGINS.labels(method="password", outcome="bad_credentials").inc()
         # Increment failed login attempts
         await LoginAttemptCache.record_failure(client_ip, login_payload.email, redis=redis)
         raise HTTPException(
@@ -151,6 +156,7 @@ async def login(
             detail="Incorrect email or password."
         )
     except AuthServiceException as e:
+        LOGINS.labels(method="password", outcome="refused").inc()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)
@@ -177,15 +183,20 @@ async def google_sign_in(
     try:
         result = await GoogleAuthService.sign_in(db, payload.credential, payload.nonce, ip_address, user_agent)
     except GoogleTokenInvalid:
+        LOGINS.labels(method="google", outcome="invalid_token").inc()
         await db.commit()  # keep the audit row; get_db rolls back when an exception propagates
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "GOOGLE_TOKEN_INVALID", "message": "Google sign-in failed."}
         )
     except AuthServiceException as e:
+        LOGINS.labels(method="google", outcome="refused").inc()
         await db.commit()  # the refusal was audited
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(e))
 
+    LOGINS.labels(method="google", outcome="success").inc()
+    if result.is_new_user:
+        REGISTRATIONS.labels(method="google").inc()
     response.set_cookie(
         key="refresh_token",
         value=result.refresh_token,
@@ -214,6 +225,7 @@ async def refresh_token(
     await RedisRateLimiter.check_rate_limit(request, "refresh", limit=10, redis=redis)
 
     if not refresh_token:
+        REFRESH.labels(outcome="missing").inc()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Missing refresh token cookie."
@@ -225,6 +237,7 @@ async def refresh_token(
             db, refresh_token, ip_address, user_agent
         )
         
+        REFRESH.labels(outcome="success").inc()
         # Set updated refresh token cookie
         response.set_cookie(
             key="refresh_token",
@@ -237,11 +250,13 @@ async def refresh_token(
         )
         return TokenResponse(access_token=access_token, expires_in=expires_in)
     except InvalidTokenException as e:
+        REFRESH.labels(outcome="invalid").inc()
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail=str(e)
         )
     except CompromiseDetectedException as e:
+        REFRESH.labels(outcome="compromised").inc()
         # Clear token cookie to prevent infinite error loops
         response.delete_cookie(key="refresh_token", path="/")
         raise HTTPException(
@@ -249,6 +264,7 @@ async def refresh_token(
             detail=str(e)
         )
     except AuthServiceException as e:
+        REFRESH.labels(outcome="refused").inc()
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=str(e)

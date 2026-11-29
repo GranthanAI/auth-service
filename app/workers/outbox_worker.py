@@ -8,6 +8,7 @@ from app.models.outbox import Outbox
 from app.events.producer import KafkaProducerClient
 from app.events.topics import USER_EVENTS_TOPIC
 from app.core.config import settings
+from app.core.metrics import OUTBOX_PENDING
 
 logger = logging.getLogger("app.workers.outbox_worker")
 
@@ -68,6 +69,7 @@ class OutboxWorker:
             OutboxMetrics.pending = (
                 await db.execute(select(func.count()).select_from(Outbox).where(Outbox.processed == False))  # noqa: E712
             ).scalar_one()
+        OUTBOX_PENDING.set(OutboxMetrics.pending)
         if OutboxMetrics.pending:
             logger.info("auth_outbox_pending=%d auth_outbox_publish_failed_total=%d",
                         OutboxMetrics.pending, OutboxMetrics.publish_failed_total)

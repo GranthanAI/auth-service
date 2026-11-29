@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select
 
 from app.core.config import settings
+from app.core.metrics import EMAILS
 from app.db.session import async_session
 from app.email.sender import EmailSender, get_email_sender
 from app.email.templates import render
@@ -82,6 +83,7 @@ class EmailWorker:
             try:
                 await sender.send(render(row.kind, row.to_email, row.payload))
                 await db.delete(row)  # delivered: the secret must not outlive the send
+                EMAILS.labels(template=row.kind, outcome="sent").inc()
             except Exception as e:
                 row.attempts += 1
                 row.last_error = type(e).__name__[:100]
@@ -89,8 +91,10 @@ class EmailWorker:
                     logger.error("Giving up on email %s (%s) after %d attempts: %s",
                                  row.id, row.kind, row.attempts, row.last_error)
                     await db.delete(row)  # drop the secret rather than keep it forever
+                    EMAILS.labels(template=row.kind, outcome="gave_up").inc()
                 else:
                     row.next_attempt_at = now + timedelta(seconds=backoff_seconds(row.attempts))
+                    EMAILS.labels(template=row.kind, outcome="retry").inc()
                     logger.warning("Email %s (%s) failed (attempt %d): %s",
                                    row.id, row.kind, row.attempts, row.last_error)
             await db.commit()
