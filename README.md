@@ -105,6 +105,24 @@ The documentation will be available at: **`http://127.0.0.1:8000/docs`**
 
 ---
 
+## First-time setup in a container
+
+Run once on a new server, before starting the service (and again after an upgrade that changes the schema). It creates the
+database if it is missing, then the tables; it is safe to run again.
+
+```bash
+docker build -t auth-service .
+docker run --rm --env-file auth.env auth-service python init_db.py
+```
+
+- `auth.env` is the same environment the service itself runs with (not committed): the script loads the app settings, so in
+  production it needs `DATABASE_URL`, `JWT_SECRET_KEY`, `EMAIL_SENDER=smtp`, `SMTP_HOST` and so on. Add `--network <name>`
+  if PostgreSQL is only reachable on a Docker network.
+- The `DATABASE_URL` role needs permission to create the database (or create it yourself first) and the tables.
+- **Check the output, not the exit code:** the run succeeded only if the last line is
+  `Database initialization completed successfully.` (on an error the script prints it and still exits 0).
+- The script prints `DATABASE_URL`, **password included**, so do not keep or share its output.
+
 ## 📖 API Testing Guide
 For copy-paste JSON payload samples, header structures, and verification workflows for all API endpoints, check out:
 👉 **[docs/testing_payloads.md](file:///c:/Users/hp/Desktop/Granthan/auth-service/docs/testing_payloads.md)**
