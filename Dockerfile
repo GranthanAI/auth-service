@@ -11,7 +11,12 @@ ENV PYTHONUNBUFFERED=1 \
 # Install uv package installer
 COPY --from=ghcr.io/astral-sh/uv:latest /uv /uvx /bin/
 
-WORKDIR /build
+# Matches the runtime stage's WORKDIR (/app) deliberately: `uv sync` bakes an
+# absolute shebang (e.g. "#!/build/.venv/bin/python") into installed console
+# scripts like `uvicorn`. If this stage builds at a different path than where
+# the venv is copied to below, those scripts fail at runtime with
+# "no such file or directory" even though the file exists.
+WORKDIR /app
 
 # Copy dependency files first to leverage layer caching
 COPY pyproject.toml uv.lock ./
@@ -36,7 +41,7 @@ RUN groupadd -r appgroup && useradd -r -g appgroup -s /sbin/nologin appuser
 WORKDIR /app
 
 # Copy only the compiled virtual environment from the builder stage
-COPY --from=builder /build/.venv /app/.venv
+COPY --from=builder /app/.venv /app/.venv
 
 # Copy the service source code and schemas
 COPY app /app/app
