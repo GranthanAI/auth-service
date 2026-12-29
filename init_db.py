@@ -1,4 +1,6 @@
 import asyncio
+import sys
+from sqlalchemy.engine import make_url
 from sqlalchemy.ext.asyncio import create_async_engine
 from sqlalchemy import text
 from app.db.base import Base
@@ -17,12 +19,17 @@ from app.models.user_identity import UserIdentity
 
 from app.core.config import settings
 
+def masked(url):
+    """The URL with its password hidden, safe to print."""
+    return make_url(url).render_as_string(hide_password=True)
+
+
 async def create_database_if_not_exists():
     # Parse DB URL to connect to the default 'postgres' database
     base_url, db_name = settings.DATABASE_URL.rsplit("/", 1)
     postgres_url = f"{base_url}/postgres"
     
-    print(f"Connecting to {postgres_url} to check if database '{db_name}' exists...")
+    print(f"Connecting to {masked(postgres_url)} to check if database '{db_name}' exists...")
     temp_engine = create_async_engine(postgres_url, isolation_level="AUTOCOMMIT")
     
     async with temp_engine.connect() as conn:
@@ -41,7 +48,7 @@ async def create_database_if_not_exists():
     await temp_engine.dispose()
 
 async def create_tables():
-    print(f"Connecting to {settings.DATABASE_URL} to create tables...")
+    print(f"Connecting to {masked(settings.DATABASE_URL)} to create tables...")
     engine = create_async_engine(settings.DATABASE_URL)
     
     async with engine.begin() as conn:
@@ -168,6 +175,7 @@ async def main():
         print("Database initialization completed successfully.")
     except Exception as e:
         print(f"Error during database initialization: {e}")
+        sys.exit(1)
 
 if __name__ == "__main__":
     asyncio.run(main())
