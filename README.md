@@ -119,9 +119,9 @@ docker run --rm --env-file auth.env auth-service python init_db.py
   production it needs `DATABASE_URL`, `JWT_SECRET_KEY`, `EMAIL_SENDER=smtp`, `SMTP_HOST` and so on. Add `--network <name>`
   if PostgreSQL is only reachable on a Docker network.
 - The `DATABASE_URL` role needs permission to create the database (or create it yourself first) and the tables.
-- **Check the output, not the exit code:** the run succeeded only if the last line is
-  `Database initialization completed successfully.` (on an error the script prints it and still exits 0).
-- The script prints `DATABASE_URL`, **password included**, so do not keep or share its output.
+- The script exits with code 1 if it fails. A successful run ends with
+  `Database initialization completed successfully.`
+- It prints the database URL with the password hidden.
 
 ## 📖 API Testing Guide
 For copy-paste JSON payload samples, header structures, and verification workflows for all API endpoints, check out:

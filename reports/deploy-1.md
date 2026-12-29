@@ -12,6 +12,6 @@
   because they drop and recreate tables in the shared dev server.
 - The CI workflow itself has not run (nothing pushed).
 
-## Open (not changed)
-- `init_db.py` exits 0 when it fails; check for "Database initialization completed successfully."
-- `init_db.py` prints `DATABASE_URL`, including the password.
+## Fixed afterwards
+- `init_db.py` now exits 1 when it fails, and prints the database URL with the password hidden
+  (`tests/test_init_db.py`). Unit tested only; not run against a real database.
