@@ -36,3 +36,9 @@ jobs:
         run: uv run pytest -q
       - name: Docker build
         run: docker build -t auth-service .
+      # A build succeeds even when the image cannot start: run it once, so a broken start fails CI.
+      - name: Image launcher runs
+        run: docker run --rm auth-service sh -c 'command -v uvicorn && uvicorn --version'
+      # The CMD creates PROMETHEUS_MULTIPROC_DIR before starting; the import needs it too.
+      - name: Image imports the app
+        run: docker run --rm auth-service sh -c 'mkdir -p "$PROMETHEUS_MULTIPROC_DIR" && python -c "import app.main"'
